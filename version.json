@@ -1,9 +1,10 @@
 {
- "version": "4.8.7",
- "build": "2026-11-26T01:49:59Z",
- "title": "Logostics 4.8.7",
+ "version": "4.8.8",
+ "build": "2026-11-30T00:38:46Z",
+ "title": "Logostics 4.8.8",
  "notes": [
-  "Big Undo withdrawal button on every withdrawn application"
+  "Fixes Work crashing the app",
+  "Safety and stability check across the app"
  ],
  "announce": false,
  "min": ""
