@@ -1,0 +1,95 @@
+/* ==========================================================================
+   LOGOSTICS DESIGN TOKENS (shared with Hercules) — single source of truth.
+   Components reference tokens, never raw values.
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+
+  /* ---- Surfaces ------------------------------------------------------- */
+  --c-bg: #000000;
+  --c-surface-1: #111113;      /* cards, grouped lists */
+  --c-surface-2: #1c1c1f;      /* controls, chips, pressed rows */
+  --c-surface-3: #2c2c30;      /* selected segment, raised controls */
+  --c-separator: rgba(255, 255, 255, 0.09);
+  --c-border: rgba(255, 255, 255, 0.14);
+
+  /* ---- Glass (iOS material) ------------------------------------------- */
+  --glass-bg: rgba(30, 30, 33, 0.58);
+  --glass-bg-strong: rgba(24, 24, 27, 0.78);
+  --glass-blur: saturate(180%) blur(28px);
+  --glass-edge: inset 0 0.5px 0 rgba(255, 255, 255, 0.22), inset 0 -0.5px 0 rgba(255, 255, 255, 0.05);
+  --glass-shadow: 0 10px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+
+  /* ---- Text ----------------------------------------------------------- */
+  --c-text-1: #ffffff;
+  --c-text-2: #98989f;
+  --c-text-3: #5d5d63;
+  --c-text-inverse: #000000;
+
+  /* ---- Functional ------------------------------------------------------ */
+  --c-accent: #ffffff;
+  --c-focus: #0a84ff;
+  --c-danger: #ff453a;
+  --c-heat: #ff6a3d;            /* heat map only */
+  --c-water: #64d2ff;           /* hydration ring only */
+
+  /* ---- Data series (monochrome) --------------------------------------- */
+  --c-series-1: #ffffff;
+  --c-series-2: #b6b6bc;
+  --c-series-3: #7a7a80;
+  --c-series-4: #46464b;
+  --c-track: #232326;
+
+  /* ---- Typography ----------------------------------------------------- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+               "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --fs-large-title: 34px;  --lh-large-title: 41px;
+  --fs-title-1: 28px;      --lh-title-1: 34px;
+  --fs-title-2: 22px;      --lh-title-2: 28px;
+  --fs-title-3: 20px;      --lh-title-3: 25px;
+  --fs-headline: 17px;     --lh-headline: 22px;
+  --fs-body: 17px;         --lh-body: 22px;
+  --fs-callout: 16px;      --lh-callout: 21px;
+  --fs-subhead: 15px;      --lh-subhead: 20px;
+  --fs-footnote: 13px;     --lh-footnote: 18px;
+  --fs-caption: 12px;      --lh-caption: 16px;
+  --fs-micro: 10px;        --lh-micro: 12px;
+
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
+
+  /* ---- Spacing (4pt grid) --------------------------------------------- */
+  --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+
+  /* ---- Radius --------------------------------------------------------- */
+  --r-xs: 6px; --r-sm: 10px; --r-md: 12px; --r-lg: 18px; --r-xl: 26px; --r-pill: 999px;
+
+  /* ---- Motion (spring curves approximated with linear()) -------------- */
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.061, 1.085 24.4%, 1.093 26.8%, 1.088 29.6%, 1.039 37.6%, 1.012 44.4%, 0.995 52.3%, 0.998 70%, 1);
+  --spring-soft: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.2%, 1);
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 160ms;
+  --dur-base: 280ms;
+  --dur-slow: 360ms;
+  --dur-spring: 620ms;
+
+  /* ---- Layout --------------------------------------------------------- */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --gutter: 16px;
+  --tabbar-h: 62px;
+  --tabbar-gap: max(var(--safe-bottom), 12px);
+  --topbar-h: 44px;
+  --content-max: 680px;
+  --hairline: 0.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-spring: 0ms; }
+}

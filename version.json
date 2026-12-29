@@ -1,11 +1,8 @@
 {
- "version": "4.8.8",
- "build": "2026-11-30T00:38:46Z",
- "title": "Logostics 4.8.8",
- "notes": [
-  "Fixes Work crashing the app",
-  "Safety and stability check across the app"
- ],
+ "version": "5.0.0",
+ "build": "2026-12-29T00:00:00Z",
+ "title": "Logostics 5.0",
+ "notes": ["Rebuilt from scratch: Today, Work, Pay, You", "Better local job search"],
  "announce": false,
  "min": ""
 }

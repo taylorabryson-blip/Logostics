@@ -1,0 +1,133 @@
+/**
+ * App shell: sign-in gate, hash router, floating tab bar, and one render loop.
+ * Screens are pure functions of the store; any change re-renders the current screen (batched per frame).
+ * Live numbers (the shift counter) update in place once a second without re-rendering.
+ */
+import { h } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
+import { haptic } from '../ui/haptics.js';
+import * as K from '../ui/kit.js';
+import * as auth from '../core/auth.js';
+import * as D from '../core/data.js';
+import * as Login from '../screens/login.js';
+import * as Today from '../screens/today.js';
+import * as Work from '../screens/work.js';
+import * as Pay from '../screens/pay.js';
+import * as You from '../screens/you.js';
+import { VERSION } from './version.js';
+
+const TABS = [
+  { id: 'today', label: 'Today', icon: 'home' },
+  { id: 'work', label: 'Work', icon: 'briefcase' },
+  { id: 'pay', label: 'Pay', icon: 'dollar' },
+  { id: 'you', label: 'You', icon: 'user' },
+];
+const app = document.getElementById('app');
+let view = null, tabbar = null, lastRoute = '', pending = false, renders = [];
+
+/* ---------- tab bar ---------- */
+function createTabBar() {
+  const items = new Map();
+  const indicator = h('div', { class: 'tabbar__indicator', style: { width: `calc((100% - 8px) / ${TABS.length})` } });
+  const inner = h('div', { class: 'tabbar__inner' }, indicator);
+  TABS.forEach((t, i) => {
+    const b = h('button', { class: 'tabbar__item', type: 'button', 'aria-label': t.label, dataset: { index: String(i) },
+      onClick: () => { haptic(); if (route().tab === t.id && route().parts.length <= 1) window.scrollTo({ top: 0, behavior: 'smooth' }); else location.hash = `#/${t.id}`; } },
+    icon(t.icon, 24), h('span', {}, t.label));
+    items.set(t.id, b); inner.append(b);
+  });
+  return {
+    el: h('nav', { class: 'tabbar', 'aria-label': 'Main' }, inner),
+    setActive(id) {
+      for (const [k, b] of items) {
+        if (k !== id) { b.removeAttribute('aria-current'); continue; }
+        b.setAttribute('aria-current', 'page');
+        const next = `translateX(${Number(b.dataset.index) * 100}%)`;
+        if (indicator.style.transform && indicator.style.transform !== next) { indicator.style.setProperty('--from', indicator.style.transform); indicator.classList.remove('is-moving'); void indicator.offsetWidth; indicator.classList.add('is-moving'); }
+        indicator.style.transform = next;
+      }
+    },
+  };
+}
+
+/* ---------- routing ---------- */
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return ''; } });
+  const tab = TABS.some((t) => t.id === parts[0]) ? parts[0] : 'today';
+  return { tab, parts: parts.length ? parts : ['today'] };
+}
+function screenFor(r) {
+  const [a, b, c] = r.parts;
+  if (a === 'work' && b === 'job' && c) return Work.profile(c);
+  if (a === 'work') return Work.render(b || 'jobs');
+  if (a === 'pay') return Pay.render();
+  if (a === 'you' && b === 'resume') return You.resume();
+  if (a === 'you') return You.render();
+  return Today.render();
+}
+
+function render() {
+  pending = false;
+  if (!view) return;
+  /* never rebuild under someone typing in the page */
+  const ae = document.activeElement;
+  if (ae && view.contains(ae) && route().parts.join('/') === lastRoute && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { ae.addEventListener('blur', schedule, { once: true }); return; }
+  const now = Date.now(); renders = renders.filter((t) => now - t < 3000); renders.push(now);
+  if (renders.length > 120) { console.warn('render loop stopped'); return; }
+  const r = route(), key = r.parts.join('/'), same = key === lastRoute, y = window.scrollY;
+  let node;
+  try { node = screenFor(r); }
+  catch (e) {
+    console.error(e);
+    node = h('div', { class: 'screen' }, K.Header({ title: 'Something went wrong' }), K.Empty({ iconName: 'info', title: 'This screen hit a snag', body: String(e && e.message || e).slice(0, 160), action: K.Button({ label: 'Go to Today', variant: 'primary', onClick: () => { location.hash = '#/today'; } }) }));
+  }
+  view.replaceChildren(node);
+  if (!same) { node.classList.add('screen-in'); window.scrollTo(0, 0); } else window.scrollTo(0, y);
+  lastRoute = key;
+  tabbar.setActive(r.tab);
+  document.body.classList.toggle('hide-amounts', !!D.pref('privacyOn', false));
+}
+const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(render); } };
+
+/* ---------- one-time carry-over from the old app on this device ---------- */
+function migrate(uid) {
+  try {
+    if (!D.pref('clock', null)) {
+      const v = JSON.parse(localStorage.getItem('lg_clock_' + uid) || 'null');
+      if (v && Number(v.s) > 0 && Date.now() - v.s < 36 * 36e5) D.setPref('clock', { s: v.s, job: v.job, brk: v.brk || 0, ...(v.bs ? { bs: v.bs } : {}) });
+    }
+    localStorage.removeItem('lg_clock_' + uid);
+  } catch { /* nothing to carry */ }
+}
+
+/* ---------- start ---------- */
+function startApp() {
+  const s = auth.current();
+  D.load(s.uid);
+  view = h('main', { class: 'view' });
+  tabbar = createTabBar();
+  app.replaceChildren(view, tabbar.el);
+  if (!D.ready() && !D.hasLocal()) view.replaceChildren(h('div', { class: 'screen' }, K.Header({ title: 'Loading' }), K.Empty({ iconName: 'rotate', title: 'Getting your data…', body: 'Downloading your jobs, shifts and paychecks.' })));
+  else render();
+  D.subscribe(schedule);
+  D.onSync(() => { if (route().tab === 'you') schedule(); });
+  D.sync().then(() => { migrate(s.uid); schedule(); }).catch(() => schedule());
+  window.addEventListener('hashchange', render);
+  setInterval(() => { if (document.visibilityState === 'visible' && view && route().tab === 'today') Today.tick(view); }, 1000);
+  /* the clock card changes state at whole minutes (next shift → "started") — refresh Today once a minute */
+  setInterval(() => { if (document.visibilityState === 'visible' && route().tab === 'today') schedule(); }, 60000);
+}
+
+function showLogin() {
+  document.body.classList.remove('sheet-open');
+  app.replaceChildren(Login.render(() => location.reload()));
+}
+
+window.addEventListener('lg:auth-expired', () => { K.toast('Your sign-in expired — sign in again', { ms: 6000 }); auth.expire(); setTimeout(() => location.reload(), 2500); });
+window.addEventListener('error', (e) => console.error('app error', e.message));
+window.addEventListener('unhandledrejection', (e) => console.error('app rejection', e.reason));
+document.documentElement.dataset.version = VERSION;
+
+if (auth.current()) startApp(); else showLogin();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
