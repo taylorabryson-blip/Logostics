@@ -13,6 +13,7 @@ import { money, rate, timeLabel, dayLabel, ymd, monday, addDays, at, parseDay, o
 import { shiftForm, clockCard } from './today.js';
 import * as AppsUI from './apps.js';
 import * as Find from './find.js';
+import * as Photo from '../logic/photo.js';
 
 const SEGS = [{ value: 'jobs', label: 'Jobs' }, { value: 'schedule', label: 'Schedule' }, { value: 'apps', label: 'Applying' }, { value: 'find', label: 'Find' }];
 let weekOffset = 0;
@@ -242,12 +243,50 @@ function schedule() {
     !jobs.length ? K.Empty({ title: 'Add a job first', action: K.Button({ label: 'Add job', variant: 'primary', onClick: () => jobForm() }) }) :
       K.Section({ title: 'This week’s shifts', action: K.SectionAction('Add', () => slotForm(m, { d: Math.max(0, (new Date().getDay() + 6) % 7), s: '09:00', e: '17:00', b: 0 }, true)) },
         !slots.length ? h('p', { class: 't-subhead c-2 m0' }, 'Tap a day to add your hours.') : h('p', { class: 't-footnote c-3 m0' }, 'Tap a day to change or remove its shift.'),
+        K.Button({ label: 'Read a photo of my schedule', variant: 'primary', block: true, iconName: 'camera', onClick: () => pickPhoto(m) }),
         h('div', { class: 'btn-row' },
           K.Button({ label: 'Copy last week', size: 'small', iconName: 'copy', onClick: () => { const prev = Shifts.weekSlots(addDays(m, -7)); if (!prev.length) return K.toast('Last week is empty'); Shifts.setWeek(m, prev); K.toast('Copied'); } }),
           slots.length ? K.Button({ label: 'Add to calendar', size: 'small', iconName: 'calendar', onClick: () => weekToCalendar(m, slots) }) : null)),
     K.Section({ title: 'Every week' }, K.List(
       K.Row({ title: 'Use this as my usual week', subtitle: 'Weeks you haven’t set fill in with these shifts.', trailing: K.Switch({ checked: Shifts.repeatSlots().length > 0 && D.pref('schedule', {}).use !== false, label: 'Usual week', onChange: (on) => { if (on) Shifts.setRepeat(slots.length ? slots : Shifts.repeatSlots(), true); else Shifts.setRepeat(Shifts.repeatSlots(), false); K.toast(on ? 'Saved as your usual week' : 'Usual week off'); } }) }),
       own && Shifts.repeatSlots().length ? K.Row({ title: 'Reset this week to usual', iconName: 'undo', onClick: () => { const S = D.pref('schedule', {}); const w = Object.assign({}, S.weeks); delete w[ymd(m)]; D.setPref('schedule', Object.assign({}, S, { weeks: w })); } }) : null)));
+}
+
+/* ---------- schedule from a photo ---------- */
+function pickPhoto(m) {
+  const inp = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; inp.remove(); if (f) readPhoto(m, f); });
+  document.body.append(inp); inp.click();
+}
+function readPhoto(m, file) {
+  const status = h('p', { class: 't-subhead c-2 center', style: { margin: '24px 0' } }, 'Opening the photo…');
+  const s = K.openSheet({ title: 'Reading your schedule', content: h('div', {}, status, h('p', { class: 't-footnote c-3 center' }, 'The first time, AI reading asks you to sign in to Puter (free). If you skip that, the photo’s text is read instead.')) });
+  Photo.readSchedule(file, m, { status: (t) => { status.textContent = t; } })
+    .then((r) => review(m, r.list, s, r.how))
+    .catch((e) => s.set(h('div', { class: 'stack' }, h('p', { class: 't-subhead m0' }, e.message), K.Button({ label: 'Pick another photo', variant: 'primary', block: true, onClick: () => { s.close(); pickPhoto(m); } }), K.Button({ label: 'Type it in instead', block: true, onClick: () => s.close() }))));
+}
+function review(m, list, s, how) {
+  const jobs = Jobs.active();
+  let job = (Jobs.primary() || {}).id || '', L = list.map((x) => Object.assign({}, x));
+  const paint = () => {
+    if (!L.length) {
+      s.set(h('div', { class: 'stack' }, h('p', { class: 't-subhead m0' }, 'No shifts found on that photo. Make sure the days and times are in the picture, or try a screenshot.'), K.Button({ label: 'Pick another photo', variant: 'primary', block: true, onClick: () => { s.close(); pickPhoto(m); } })), 'Nothing found');
+      return;
+    }
+    const total = L.reduce((a, x) => { const st = at(new Date(), x.s), e = at(new Date(), x.e); return a + Math.max(0, ((+e <= +st ? +e + 864e5 : +e) - st) / 36e5 - (x.b || 0) / 60); }, 0);
+    s.set(h('div', {},
+      h('p', { class: 't-subhead c-2', style: { margin: '0 0 14px' } }, `Found ${L.length} shift${L.length === 1 ? '' : 's'} · ${r2(total)}h for the week of ${m.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Check them, then save.`),
+      K.List(...L.map((x, i) => K.Row({ title: `${DOW[x.d]} ${addDays(m, x.d).getDate()} · ${hmLabel(x.s)} – ${hmLabel(x.e)}`, subtitle: x.b ? `${x.b}m break` : null,
+        trailing: K.Button({ label: 'Remove', size: 'small', onClick: (e) => { e.stopPropagation(); L.splice(i, 1); paint(); } }),
+        onClick: () => formSheet({ title: 'Fix this shift', fields: [{ k: 'd', label: 'Day', type: 'select', value: String(x.d), options: DOW.map((d, j) => ({ value: String(j), label: d })) }, { k: 's', label: 'Start', type: 'time', value: x.s, half: true }, { k: 'e', label: 'End', type: 'time', value: x.e, half: true }, { k: 'b', label: 'Break (min)', type: 'number', value: x.b || '' }],
+          onSave: (v) => { if (!okTime(v.s) || !okTime(v.e)) throw new Error('Pick both times.'); L[i] = { d: Number(v.d), s: v.s, e: v.e, b: Number(v.b) || 0 }; paint(); } }) }))),
+      jobs.length > 1 ? K.Field({ label: 'Job' }, K.Select({ value: job, options: jobs.map((j) => ({ value: j.id, label: Jobs.name(j) })), onChange: (v) => { job = v; } })) : null,
+      h('div', { class: 'btn-row', style: { marginTop: '18px' } },
+        K.Button({ label: 'Replace this week', variant: 'primary', onClick: () => { Shifts.setWeek(m, L.map((x) => Object.assign({ j: job }, x))); s.close(); K.toast(`Saved ${L.length} shifts`); } }),
+        K.Button({ label: 'Add to week', onClick: () => { const have = Shifts.weekSlots(m), sig = (x) => `${x.d}|${x.s}|${x.e}`, seen = new Set(have.map(sig)); Shifts.setWeek(m, [...have, ...L.filter((x) => !seen.has(sig(x))).map((x) => Object.assign({ j: job }, x))]); s.close(); K.toast('Added to your week'); } })),
+      h('p', { class: 't-caption c-3', style: { marginTop: '12px' } }, how === 'ai' ? 'Read with AI.' : 'Read from the text on the photo.')), 'Check your shifts');
+  };
+  paint();
 }
 
 function slotForm(m, x, isNew) {
