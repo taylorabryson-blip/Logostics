@@ -25,7 +25,7 @@ export function list() {
   if (!all.length) return K.Empty({ iconName: 'inbox', title: 'Track where you applied', body: 'Every application, interview and offer in one place — with reminders to follow up.', action: K.Button({ label: 'Add application', variant: 'primary', onClick: () => appForm() }) });
   return h('div', {},
     h('div', { class: 'tiles' }, K.Tile({ value: String(c.open), label: 'Open' }), K.Tile({ value: String(c.interviews), label: 'Interviews' }), K.Tile({ value: String(c.offers), label: 'Offers' })),
-    decide.length ? K.Section({ title: 'Needs you' }, ...decide.slice(0, 4).map(decisionCard)) : null,
+    decide.length ? K.Section({ title: 'Needs you' }, K.Carousel(decide.slice(0, 6).map(decisionCard))) : null,
     K.Section({ title: 'Applications' },
       K.Chips(K.Chip({ label: `Open ${c.open}`, pressed: filter === 'open', onClick: () => { filter = 'open'; K.go(location.hash); } }),
         K.Chip({ label: 'Interviews', pressed: filter === 'interviews', onClick: () => { filter = 'interviews'; K.go(location.hash); } }),

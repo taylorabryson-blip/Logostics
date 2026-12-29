@@ -9,7 +9,7 @@ import { appSheet } from './apps.js';
 import { tagCls } from './today.js';
 import { dayLabel, money } from '../core/util.js';
 
-let state = { q: null, results: null, busy: false, err: '', page: 1, hours: '', view: 'search' };
+let state = { q: null, results: null, busy: false, err: '', page: 1, hours: '', view: 'search', editing: false };
 
 function ago(iso) { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : dayLabel(d); }
 function weighJob(j) {
@@ -40,7 +40,7 @@ async function run(page = 1) {
     const r = await Search.search(Object.assign({}, q, { page, hours: state.hours }));
     state.results = page > 1 && state.results ? Object.assign({}, r, { jobs: [...state.results.jobs, ...r.jobs] }) : r;
   } catch (e) { state.err = e.message; }
-  state.busy = false; K.go(location.hash);
+  state.busy = false; if (state.results && page === 1) state.editing = false; K.go(location.hash);
 }
 
 export function render() {
@@ -59,13 +59,12 @@ export function render() {
   return h('div', {},
     saved.length ? h('div', { class: 'chips', style: { marginBottom: '16px' } }, K.Chip({ label: 'Search', pressed: state.view === 'search', onClick: () => { state.view = 'search'; K.go(location.hash); } }), K.Chip({ label: `Saved ${saved.length}`, pressed: state.view === 'saved', onClick: () => { state.view = 'saved'; K.go(location.hash); } })) : null,
     state.view === 'saved' && saved.length ? K.List(...saved.map((s) => K.Row({ title: s.title, subtitle: [s.company, s.location, s.pay].filter(Boolean).join(' · '), onClick: () => openOut(s.url), trailing: K.Button({ label: 'Remove', size: 'small', onClick: (e) => { e.stopPropagation(); Search.toggleSave(s); K.go(location.hash); } }) }))) :
-      h('div', {}, form,
+      h('div', {}, r && !state.editing && !state.err ? h('div', { class: 'card row row--between' }, h('div', { class: 'grow' }, h('div', { class: 't-headline' }, q.q || 'All jobs'), h('div', { class: 't-footnote c-2' }, `${q.loc} · ${q.radius} mi${state.hours ? ' · ' + (state.hours === 'part' ? 'Part-time' : 'Full-time') : ''}`)), K.Button({ label: 'Change', size: 'small', iconName: 'search', onClick: () => { state.editing = true; K.go(location.hash); } })) : form,
         state.err ? h('p', { class: 'err' }, state.err) : null,
         r ? K.Section({ title: `${r.total > r.jobs.length ? r.total.toLocaleString() + ' jobs' : r.jobs.length + ' jobs'} near ${r.place}`, footer: `Listings from ${(r.sources || []).join(' and ') || 'job boards'}. Pay shown is what the listing says; (est.) is the board’s estimate.` },
           r.note ? h('p', { class: 't-subhead c-2' }, r.note) : null,
-          ...(r.jobs.length ? r.jobs.map(jobCard) : [K.Empty({ title: 'No jobs found', body: 'Try a wider distance or a different word.' })]),
-          r.jobs.length && r.jobs.length < r.total && state.page < 10 ? K.Button({ label: state.busy ? 'Loading…' : 'More jobs', block: true, disabled: state.busy || null, onClick: () => run(state.page + 1) }) : null) :
+          r.jobs.length ? K.Carousel([...r.jobs.map(jobCard), r.jobs.length < r.total && state.page < 10 ? h('div', { class: 'card', style: { display: 'grid', placeItems: 'center' } }, K.Button({ label: state.busy ? 'Loading…' : 'More jobs', variant: 'primary', disabled: state.busy || null, onClick: () => run(state.page + 1) })) : null]) : K.Empty({ title: 'No jobs found', body: 'Try a wider distance or a different word.' })) :
           K.Empty({ iconName: 'search', title: 'Jobs near you', body: 'Real listings from across the big job boards, closest and newest first.' })));
 }
-export const reset = () => { state = { q: null, results: null, busy: false, err: '', page: 1, hours: '', view: 'search' }; };
+export const reset = () => { state = { q: null, results: null, busy: false, err: '', page: 1, hours: '', view: 'search', editing: false }; };
 export { money };

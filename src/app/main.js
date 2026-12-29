@@ -23,7 +23,35 @@ const TABS = [
   { id: 'you', label: 'You', icon: 'user' },
 ];
 const app = document.getElementById('app');
-let view = null, tabbar = null, lastRoute = '', pending = false, renders = [];
+let view = null, tabbar = null, lastRoute = '', pending = false, renders = [], slideDir = '';
+
+/* Swipe left/right anywhere on a screen to move between sections, in this order. */
+const PAGES = ['#/today', '#/work/jobs', '#/work/schedule', '#/work/apps', '#/work/find', '#/pay/next', '#/pay/history', '#/pay/income', '#/you'];
+function pageIndex() {
+  const r = route(), key = '#/' + r.parts.join('/');
+  if (r.tab === 'work') return PAGES.indexOf('#/work/' + (['jobs', 'schedule', 'apps', 'find'].includes(r.parts[1]) ? r.parts[1] : r.parts[1] === 'job' ? 'jobs' : 'jobs'));
+  if (r.tab === 'pay') return PAGES.indexOf('#/pay/' + (['next', 'history', 'income'].includes(r.parts[1]) ? r.parts[1] : 'next'));
+  if (r.tab === 'you') return PAGES.indexOf('#/you');
+  return PAGES.indexOf(key) >= 0 ? PAGES.indexOf(key) : 0;
+}
+function wireSwipe(el) {
+  let x0 = null, y0 = 0, t0 = 0, blocked = false;
+  el.addEventListener('touchstart', (e) => {
+    const t = e.target;
+    blocked = e.touches.length > 1 || document.body.classList.contains('sheet-open') || !!(t.closest && t.closest('.hs__track, input, textarea, select, .segmented, .week'));
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (x0 == null || blocked) { x0 = null; return; }
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0, dt = Date.now() - t0; x0 = null;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
+    const r = route(); if (r.parts[0] === 'work' && r.parts[1] === 'job') return;   // job pages use Back
+    if (r.parts[0] === 'you' && r.parts[1] === 'resume') return;
+    const i = pageIndex(), n = dx < 0 ? i + 1 : i - 1;
+    if (n < 0 || n >= PAGES.length) return;
+    haptic(); slideDir = dx < 0 ? 'l' : 'r'; location.hash = PAGES[n];
+  }, { passive: true });
+}
 
 /* ---------- tab bar ---------- */
 function createTabBar() {
@@ -60,7 +88,7 @@ function screenFor(r) {
   const [a, b, c] = r.parts;
   if (a === 'work' && b === 'job' && c) return Work.profile(c);
   if (a === 'work') return Work.render(b || 'jobs');
-  if (a === 'pay') return Pay.render();
+  if (a === 'pay') return Pay.render(b);
   if (a === 'you' && b === 'resume') return You.resume();
   if (a === 'you') return You.render();
   return Today.render();
@@ -81,8 +109,10 @@ function render() {
     console.error(e);
     node = h('div', { class: 'screen' }, K.Header({ title: 'Something went wrong' }), K.Empty({ iconName: 'info', title: 'This screen hit a snag', body: String(e && e.message || e).slice(0, 160), action: K.Button({ label: 'Go to Today', variant: 'primary', onClick: () => { location.hash = '#/today'; } }) }));
   }
+  const keep = same ? [...view.querySelectorAll('.hs__track')].map((t) => t.scrollLeft) : [];
   view.replaceChildren(node);
-  if (!same) { node.classList.add('screen-in'); window.scrollTo(0, 0); } else window.scrollTo(0, y);
+  if (same) node.querySelectorAll('.hs__track').forEach((t, i) => { if (keep[i]) t.scrollLeft = keep[i]; });
+  if (!same) { node.classList.add(slideDir ? `slide-${slideDir}` : 'screen-in'); slideDir = ''; window.scrollTo(0, 0); } else window.scrollTo(0, y);
   lastRoute = key;
   tabbar.setActive(r.tab);
   document.body.classList.toggle('hide-amounts', !!D.pref('privacyOn', false));
@@ -107,6 +137,7 @@ function startApp() {
   view = h('main', { class: 'view' });
   tabbar = createTabBar();
   app.replaceChildren(view, tabbar.el);
+  wireSwipe(view);
   if (!D.ready() && !D.hasLocal()) view.replaceChildren(h('div', { class: 'screen' }, K.Header({ title: 'Loading' }), K.Empty({ iconName: 'rotate', title: 'Getting your data…', body: 'Downloading your jobs, shifts and paychecks.' })));
   else render();
   D.subscribe(schedule);

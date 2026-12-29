@@ -200,3 +200,26 @@ export function BarChart({ points, height = 120, fmt = String, highlightLast = t
   return svg(`<svg class="chart" width="100%" height="${height}" role="img" aria-label="Chart">${bars}</svg>`);
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** A side-to-side row of cards that snaps, with page dots. size: 'small' | 'mid' | undefined (one card + peek). */
+export function Carousel(items, { size } = {}) {
+  items = items.filter(Boolean);
+  const track = h('div', { class: 'hs__track' }, ...items);
+  const per = size === 'small' ? 2 : size === 'mid' ? 1.5 : 1;
+  const pages = Math.max(1, Math.ceil(items.length / Math.floor(per)) - (per > 1 ? Math.floor(per) - 1 : 0));
+  const dots = items.length > per ? h('div', { class: 'hs__dots', 'aria-hidden': 'true' }, ...Array.from({ length: Math.min(pages, 12) }, (_, i) => h('i', { class: i === 0 ? 'on' : '' }))) : null;
+  if (dots) track.addEventListener('scroll', () => {
+    const max = track.scrollWidth - track.clientWidth, n = dots.children.length;
+    const i = max > 0 ? Math.round((track.scrollLeft / max) * (n - 1)) : 0;
+    [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i));
+  }, { passive: true });
+  return h('div', { class: `hs ${size ? 'hs--' + size : ''}` }, track, dots);
+}
+/** A compact card for side-to-side rows. */
+export function Mini({ top, topRight, title, sub, big, onClick }) {
+  return h(onClick ? 'button' : 'div', { class: 'mini', type: onClick ? 'button' : null, onClick: onClick ? () => { haptic(); onClick(); } : null },
+    (top || topRight) && h('div', { class: 'mini__top' }, h('span', {}, top), topRight),
+    big != null && h('div', { class: 'mini__big' }, big),
+    title && h('div', { class: 'mini__title' }, title),
+    sub && h('div', { class: 'mini__sub' }, sub));
+}

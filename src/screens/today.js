@@ -116,9 +116,9 @@ export function decisionCards() {
       h('div', { class: 'decide__title' }, `Did you work ${/^(Today|Yesterday)$/.test(dayLabel(m.start)) ? dayLabel(m.start).toLowerCase() : dayLabel(m.start)}?`),
       h('div', { class: 'decide__body' }, `${timeLabel(m.start)} – ${timeLabel(m.end)} at ${Jobs.name(j)} was scheduled, but no shift was logged.`),
       h('div', { class: 'btn-row' },
-        K.Button({ label: 'I worked it', size: 'small', variant: 'primary', onClick: () => { Shifts.addShift({ job: m.job, s: +m.start, e: +m.end, brk: m.b, m: true }); K.toast('Shift added'); } }),
-        K.Button({ label: 'Other hours', size: 'small', onClick: () => shiftForm(null, m) }),
-        K.Button({ label: 'Didn’t work', size: 'small', onClick: () => Shifts.skipMissed(m.key) }))));
+        K.Button({ label: 'Worked it', size: 'small', variant: 'primary', onClick: () => { Shifts.addShift({ job: m.job, s: +m.start, e: +m.end, brk: m.b, m: true }); K.toast('Shift added'); } }),
+        K.Button({ label: 'Edit', size: 'small', onClick: () => shiftForm(null, m) }),
+        K.Button({ label: 'No', size: 'small', onClick: () => Shifts.skipMissed(m.key) }))));
   }
   for (const d of Apps.decisions().slice(0, 4)) out.push(decisionCard(d));
   return out;
@@ -178,6 +178,13 @@ export function paycheckCard() {
     h('div', { class: 'row row--between t-footnote c-2', style: { marginTop: '8px' } }, h('span', {}, 'Earned so far ', $(n.sofar.net)), h('span', {}, `${n.hours.hours}h worked${n.hours.planned ? ` · ${n.hours.planned}h to go` : ''}`)));
 }
 
+export function weekCard() {
+  const w = Shifts.weekTotals();
+  return K.Card({ label: 'This week', iconName: 'clock', onClick: () => K.go('#/work/schedule') },
+    h('div', { class: 'pay__amt amt' }, money(w.pay)),
+    h('div', { class: 'pay__range' }, 'Earned before taxes'),
+    h('div', { class: 'row row--between', style: { marginTop: '14px' } }, K.Stat({ value: `${w.h}h`, label: w.overtime ? `${w.overtime}h overtime` : 'Worked' }), K.Stat({ value: String(w.count), label: 'Shifts' }), K.Stat({ value: h('span', { class: 'amt' }, money(w.tips, { cents: false })), label: 'Tips' })));
+}
 export function weekTiles() {
   const w = Shifts.weekTotals();
   return h('div', { class: 'tiles' },
@@ -187,24 +194,25 @@ export function weekTiles() {
 }
 
 /* ---------- coming up ---------- */
-export function comingUp(limit = 6) {
+export function comingUp(limit = 8) {
   const items = [];
   const now = Date.now(), until = new Date(now + 14 * 864e5);
-  for (const x of Shifts.scheduled(new Date(now), until).slice(0, 4)) {
-    const j = Jobs.find(x.job) || Jobs.primary();
-    items.push({ at: +x.start, row: K.Row({ title: `${dayLabel(x.start)} · ${timeLabel(x.start)} – ${timeLabel(x.end)}`, subtitle: `Shift · ${Jobs.name(j)}`, iconNode: avatar(Jobs.name(j), j && j.color) }) });
+  for (const x of Shifts.scheduled(new Date(now), until).slice(0, 5)) {
+    const j = Jobs.find(x.job) || Jobs.primary(), est = Shifts.scheduledHours(x) * Jobs.hourly(j, ymd(x.start));
+    items.push({ at: +x.start, el: K.Mini({ top: dayLabel(x.start), topRight: est > 0 ? h('span', { class: 'amt' }, `≈ ${money(est, { cents: false })}`) : null, title: `${timeLabel(x.start)} – ${timeLabel(x.end)}`, sub: `Shift · ${Jobs.name(j)}`, onClick: () => K.go('#/work/schedule') }) });
   }
   for (const { a, at: t } of Apps.upcomingInterviews(21)) {
-    items.push({ at: +t, row: K.Row({ title: `Interview · ${a.company || a.position}`, subtitle: `${dayLabel(t)}${a.interviewT ? ' at ' + hmLabel(a.interviewT) : ''}`, iconName: 'user', onClick: () => appSheet(a.id), tag: h('span', { class: `tag ${tagCls(Apps.weigh(a).k)}` }, Apps.WEIGH_LABEL[Apps.weigh(a).k]) }) });
+    const w = Apps.weigh(a);
+    items.push({ at: +t, el: K.Mini({ top: dayLabel(t), topRight: h('span', { class: `tag ${tagCls(w.k)}`, style: { margin: 0 } }, Apps.WEIGH_LABEL[w.k]), title: `Interview · ${a.company || a.position}`, sub: a.interviewT ? hmLabel(a.interviewT) : 'Time not set', onClick: () => appSheet(a.id) }) });
   }
   for (const k of Cal.upcomingKeyDates(21)) {
     const d = k.t ? at(parseDay(k.d), k.t) : parseDay(k.d);
-    items.push({ at: +d, row: K.Row({ title: k.title, subtitle: `${dayLabel(d)}${k.t ? ' at ' + hmLabel(k.t) : ''}`, iconName: 'calendar', onClick: () => keyDateSheet(k) }) });
+    items.push({ at: +d, el: K.Mini({ top: dayLabel(d), title: k.title, sub: k.t ? hmLabel(k.t) : 'All day', onClick: () => keyDateSheet(k) }) });
   }
   const pd = Pay.paydays(1)[0];
-  if (pd && +pd < +until) items.push({ at: +pd + 8 * 36e5, row: K.Row({ title: 'Payday', subtitle: dayLabel(pd, true), iconName: 'dollar', onClick: () => K.go('#/pay') }) });
+  if (pd && +pd < +until) { const n = Pay.nextCheck(); items.push({ at: +pd + 8 * 36e5, el: K.Mini({ top: dayLabel(pd), title: 'Payday', big: n ? h('span', { class: 'amt' }, money(n.full.net, { cents: false })) : null, sub: 'Estimated take-home', onClick: () => K.go('#/pay') }) }); }
   items.sort((a, b) => a.at - b.at);
-  return items.slice(0, limit).map((x) => x.row);
+  return items.slice(0, limit).map((x) => x.el);
 }
 export const tagCls = (k) => (k === 'go' ? 'tag--go' : k === 'maybe' ? 'tag--go' : k === 'less' ? 'tag--warn' : '');
 
@@ -239,10 +247,10 @@ export function render() {
   return h('div', { class: 'screen' },
     K.Header({ eyebrow: now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }), title: hi }),
     clockCard(),
-    decide.length ? K.Section({ title: 'Needs you' }, ...decide) : null,
-    K.Section({ title: 'Pay' }, paycheckCard(), weekTiles()),
+    decide.length ? K.Section({ title: decide.length > 1 ? `Needs you · ${decide.length}` : 'Needs you' }, K.Carousel(decide)) : null,
+    K.Section({ title: 'Money' }, K.Carousel([paycheckCard(), weekCard()])),
     K.Section({ title: 'Coming up', action: K.SectionAction('Add date', () => keyDateSheet()) },
-      up.length ? K.List(...up) : K.Empty({ iconName: 'calendar', title: 'Nothing in the next two weeks', body: 'Shifts, interviews and dates you add show up here.' })));
+      up.length ? K.Carousel(up, { size: 'mid' }) : K.Empty({ iconName: 'calendar', title: 'Nothing in the next two weeks', body: 'Shifts, interviews and dates you add show up here.' })));
 }
 
 /** Called every second while Today is on screen: update the live numbers without rebuilding anything. */

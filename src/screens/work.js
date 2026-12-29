@@ -43,8 +43,12 @@ function jobsList() {
   return h('div', {},
     K.Section({ title: 'Current', class: 'section--first' }, act.length ? K.List(...act.map(jobRow)) : K.Empty({ title: 'Not working right now', body: 'Your past jobs are below. Find your next one in Find.' })),
     K.Section({ title: 'Recent shifts', action: K.SectionAction('Log shift', () => shiftForm()) },
-      recent.length ? K.List(...recent.map(shiftRow)) : K.Empty({ iconName: 'clock', title: 'No shifts yet', body: 'Clock in on Today, or log one here.' })),
+      recent.length ? K.Carousel(recent.map(shiftMini), { size: 'mid' }) : K.Empty({ iconName: 'clock', title: 'No shifts yet', body: 'Clock in on Today, or log one here.' })),
     past.length ? K.Section({ title: 'Past jobs' }, K.List(...past.map(jobRow))) : null);
+}
+export function shiftMini(s) {
+  const j = Jobs.find(s.job);
+  return K.Mini({ top: dayLabel(s.s), topRight: `${s.h}h`, big: h('span', { class: 'amt' }, money(s.pay + (s.tips || 0))), sub: `${timeLabel(s.s)} – ${timeLabel(s.e)} · ${Jobs.name(j)}`, onClick: () => shiftForm(s) });
 }
 export function shiftRow(s) {
   const j = Jobs.find(s.job);
@@ -105,7 +109,7 @@ export function profile(id) {
     K.Header({ title: '', back: { label: 'Work', onClick: () => K.go('#/work/jobs') } }),
     h('div', { class: 'profile' }, avatar(Jobs.name(j), j.color, true), h('div', { class: 'grow' },
       h('div', { class: 'profile__name' }, Jobs.name(j)),
-      h('div', { class: 'profile__sub' }, [j.title, Jobs.isActive(j) ? Jobs.tenure(j) : `Left ${longDate(j.end)}`].filter(Boolean).join(' · ')))),
+      h('div', { class: 'profile__sub' }, [j.title, Jobs.isActive(j) ? Jobs.tenure(j) : `Left ${longDate(j.end)}`, j.hrs ? `${j.hrs}h/wk` : ''].filter(Boolean).join(' · ')))),
     h('div', { style: { marginTop: '20px' } }, K.Segmented({ options: [{ value: 'overview', label: 'Overview' }, { value: 'edit', label: 'Edit' }], value: profileTab, onChange: (v) => { profileTab = v; K.go(location.hash); } })),
     h('div', { style: { marginTop: '20px' } }, profileTab === 'edit' ? editTab(j) : overview(j)));
 }
@@ -129,14 +133,11 @@ function overview(j) {
         K.Tile({ value: h('span', { class: 'amt' }, pay ? rate(pay, j.type).replace('/hr', '') : '—'), label: j.type === 'salary' ? 'Salary' : 'Per hour' }),
         K.Tile({ value: `${hrsWk}h`, label: 'This week' }),
         K.Tile({ value: h('span', { class: 'amt' }, money(earned, { cents: false })), label: `${tot}h all time` })),
-      st.length > 1 ? K.List(...[...st].reverse().map((s) => K.Row({ title: h('span', { class: 'amt' }, rate(s.pay, j.type)), subtitle: s.start ? `Starting pay${s.d ? ' · ' + longDate(s.d) : ''}` : `${s.d ? longDate(s.d) : 'Raise'}${s.note ? ' · ' + s.note : ''}`, tag: s.pct ? h('span', { class: 'tag tag--go' }, `+${s.pct.toFixed(1)}%`) : null, onClick: s.start ? null : () => raiseForm(j, s) }))) : null),
+      st.length > 1 ? K.Carousel([...st].reverse().map((s) => K.Mini({ top: s.start ? 'Started at' : (s.d ? longDate(s.d).replace(/, \d{4}$/, '') : 'Raise'), topRight: s.pct ? h('span', { class: 'tag tag--go', style: { margin: 0 } }, `+${s.pct.toFixed(1)}%`) : null, big: h('span', { class: 'amt' }, rate(s.pay, j.type)), sub: s.note || (s.start && s.d ? longDate(s.d) : ' '), onClick: s.start ? null : () => raiseForm(j, s) })), { size: 'small' }) : null),
     K.Section({ title: 'Shifts here', action: K.SectionAction('Log shift', () => shiftForm(null, { job: j.id, start: at(new Date(), '09:00'), end: at(new Date(), '17:00') })) },
-      mine.length ? K.List(...mine.slice(0, 5).map(shiftRowLite)) : K.Empty({ iconName: 'clock', title: 'No shifts logged here yet' })),
-    j.duties ? K.Section({ title: 'What you do' }, h('div', { class: 'card t-subhead selectable', style: { whiteSpace: 'pre-line' } }, j.duties)) : null,
-    K.Section({ title: 'Details' }, K.List(
-      K.Row({ title: 'Started', value: j.start ? longDate(j.start) : '—' }),
-      !Jobs.isActive(j) ? K.Row({ title: 'Ended', value: longDate(j.end) }) : null,
-      K.Row({ title: 'Usual hours', value: j.hrs ? `${j.hrs} / week` : '—' }))));
+      mine.length ? K.Carousel(mine.slice(0, 12).map(shiftMini), { size: 'mid' }) : K.Empty({ iconName: 'clock', title: 'No shifts logged here yet' })),
+    j.duties ? K.Section({ title: 'What you do' }, h('div', { class: 'card t-subhead selectable', style: { whiteSpace: 'pre-line' } }, j.duties)) : null);
+
 }
 function shiftRowLite(s) { return K.Row({ title: `${dayLabel(s.s)} · ${timeLabel(s.s)} – ${timeLabel(s.e)}`, subtitle: `${s.h}h${s.tips ? ` · ${money(s.tips)} tips` : ''}`, value: h('span', { class: 'amt' }, money(s.pay)), onClick: () => shiftForm(s) }); }
 
@@ -227,7 +228,7 @@ function schedule() {
   const strip = h('div', { class: 'week' }, ...DOW.map((d, i) => {
     const day = addDays(m, i), isT = ymd(day) === today();
     const ss = slots.filter((x) => x.d === i), lg = logged.filter((x) => ymd(x.s) === ymd(day));
-    return h('button', { type: 'button', class: `week__day ${isT ? 'is-today' : ''}`, onClick: () => slotForm(m, { d: i, s: '09:00', e: '17:00', b: 0 }, true) },
+    return h('button', { type: 'button', class: `week__day ${isT ? 'is-today' : ''}`, 'aria-label': `${d} ${day.getDate()}`, onClick: () => (ss.length ? slotForm(m, ss[0], false) : slotForm(m, { d: i, s: (slots[0] || {}).s || '09:00', e: (slots[0] || {}).e || '17:00', b: (slots[0] || {}).b || 0 }, true)) },
       h('span', { class: 'week__dow' }, d), h('span', { class: 'week__num' }, String(day.getDate())),
       ...lg.map((x) => h('span', { class: 'week__slot week__slot--done' }, `${x.h}h`)),
       ...(lg.length ? [] : ss.map((x) => h('span', { class: 'week__slot' }, hmLabel(x.s).replace(/ ?[AP]M/, (s) => s.trim()[0].toLowerCase())))));
@@ -239,11 +240,8 @@ function schedule() {
       K.IconButton({ iconName: 'chevronRight', label: 'Next week', onClick: () => { weekOffset++; K.go(location.hash); } })),
     h('div', { style: { marginTop: '14px' } }, strip),
     !jobs.length ? K.Empty({ title: 'Add a job first', action: K.Button({ label: 'Add job', variant: 'primary', onClick: () => jobForm() }) }) :
-      K.Section({ title: 'Shifts', action: K.SectionAction('Add', () => slotForm(m, { d: Math.max(0, (new Date().getDay() + 6) % 7), s: '09:00', e: '17:00', b: 0 }, true)) },
-        slots.length ? K.List(...slots.map((x) => {
-          const day = addDays(m, x.d), j = Jobs.find(x.j) || Jobs.primary();
-          return K.Row({ title: `${day.toLocaleDateString('en-US', { weekday: 'long' })} · ${hmLabel(x.s)} – ${hmLabel(x.e)}`, subtitle: `${Jobs.name(j)}${x.b ? ` · ${x.b}m break` : ''}`, iconNode: avatar(Jobs.name(j), j && j.color), onClick: () => slotForm(m, x, false) });
-        })) : K.Empty({ iconName: 'calendar', title: 'No shifts this week', body: 'Tap a day to add your hours.' }),
+      K.Section({ title: 'This week’s shifts', action: K.SectionAction('Add', () => slotForm(m, { d: Math.max(0, (new Date().getDay() + 6) % 7), s: '09:00', e: '17:00', b: 0 }, true)) },
+        !slots.length ? h('p', { class: 't-subhead c-2 m0' }, 'Tap a day to add your hours.') : h('p', { class: 't-footnote c-3 m0' }, 'Tap a day to change or remove its shift.'),
         h('div', { class: 'btn-row' },
           K.Button({ label: 'Copy last week', size: 'small', iconName: 'copy', onClick: () => { const prev = Shifts.weekSlots(addDays(m, -7)); if (!prev.length) return K.toast('Last week is empty'); Shifts.setWeek(m, prev); K.toast('Copied'); } }),
           slots.length ? K.Button({ label: 'Add to calendar', size: 'small', iconName: 'calendar', onClick: () => weekToCalendar(m, slots) }) : null)),

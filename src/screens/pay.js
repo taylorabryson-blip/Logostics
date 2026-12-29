@@ -10,21 +10,27 @@ import { money, dayLabel, longDate, ymd, today, r2, addDays } from '../core/util
 
 const SHADES = ['#ffffff', '#b6b6bc', '#7a7a80', '#46464b', '#30d158', '#0a84ff'];
 
-export function render() {
+const SEGS = [{ value: 'next', label: 'Next check' }, { value: 'history', label: 'Paychecks' }, { value: 'income', label: 'Income' }];
+export function render(seg = 'next') {
+  if (!SEGS.some((x) => x.value === seg)) seg = 'next';
   const n = Pay.nextCheck(), S = Pay.settings();
+  const body = seg === 'history' ? history() : seg === 'income' ? flow() : h('div', {},
+    n ? nextCard(n) : setup(),
+    n ? K.Section({ title: 'Coming paydays' }, K.Carousel(Pay.paydays(5).map((d, i) => {
+      const p = Pay.periodFor(d), g = Pay.grossFor(p), val = i === 0 ? n.full.net : Pay.net(g.gross + g.plannedPay).net;
+      return K.Mini({ top: dayLabel(d, true), big: val > 0 ? h('span', { class: 'amt' }, money(val, { cents: false })) : '—', sub: `Work ${p.start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${addDays(p.end, -1).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` });
+    }), { size: 'small' })) : null);
   return h('div', { class: 'screen' },
     K.Header({ title: 'Pay', trailing: K.IconButton({ iconName: 'settings', label: 'Pay settings', onClick: settingsSheet }) }),
-    n ? nextCard(n) : setup(),
-    n ? K.Section({ title: 'Coming paydays' }, K.List(...Pay.paydays(4).map((d, i) => {
-      const p = Pay.periodFor(d), g = Pay.grossFor(p), val = i === 0 ? n.full.net : Pay.net(g.gross + g.plannedPay).net;
-      return K.Row({ title: dayLabel(d, true), subtitle: `For ${p.start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${addDays(p.end, -1).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, value: val > 0 ? h('span', { class: 'amt' }, money(val)) : '—' });
-    }))) : null,
-    history(),
-    flow(),
-    K.Section({ title: 'Settings' }, K.List(
+    K.Segmented({ options: SEGS, value: seg, label: 'Pay sections', onChange: (v) => K.go('#/pay/' + v) }),
+    h('div', { style: { marginTop: '20px' } }, body));
+}
+function settingsList() {
+  const S = Pay.settings();
+  return K.Section({ title: 'Settings' }, K.List(
       K.Row({ title: 'Paid', value: (Pay.FREQ.find((f) => f[0] === S.freq) || [])[1], onClick: settingsSheet }),
       K.Row({ title: 'Taxes held', value: `${S.withholding}%`, onClick: settingsSheet }),
-      K.Row({ title: 'Hide amounts', subtitle: 'Blurs money on screen, on every device', trailing: K.Switch({ checked: !!D.pref('privacyOn', false), label: 'Hide amounts', onChange: (v) => D.setPref('privacyOn', v) }) }))));
+      K.Row({ title: 'Hide amounts', subtitle: 'Blurs money on screen, on every device', trailing: K.Switch({ checked: !!D.pref('privacyOn', false), label: 'Hide amounts', onChange: (v) => D.setPref('privacyOn', v) }) })));
 }
 
 function setup() {
@@ -74,28 +80,28 @@ function history() {
   const L = Pay.history();
   const pts = L.slice(0, 8).reverse().map((x) => ({ label: x.payday ? new Date(x.payday + 'T12:00').toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }) : '', value: x.actual }));
   const avg = L.length ? r2(L.slice(0, 6).reduce((a, x) => a + x.actual, 0) / Math.min(6, L.length)) : 0;
-  return K.Section({ title: 'Paychecks', action: K.SectionAction('Log one', () => logSheet(Pay.nextCheck())) },
+  return h('div', {}, K.Section({ title: 'Paychecks', class: 'section--first', action: K.SectionAction('Log one', () => logSheet(Pay.nextCheck())) },
     L.length ? h('div', { class: 'card' },
       h('div', { class: 'row row--between' }, K.Stat({ value: h('span', { class: 'amt' }, money(avg, { cents: false })), label: 'Average check' }), K.Stat({ value: String(L.length), label: 'Logged' })),
       h('div', { style: { marginTop: '14px' }, class: D.pref('privacyOn', false) ? 'amt' : '' }, K.BarChart({ points: pts, fmt: (v) => '$' + Math.round(v) }))) : null,
-    L.length ? K.List(...L.slice(0, 12).map((x) => K.Row({
-      title: longDate(x.payday) || 'Paycheck', subtitle: x.estimate > 0 ? `Estimated ${money(x.estimate)}${x.note ? ' · ' + x.note : ''}` : x.note || null,
-      value: h('span', { class: 'amt' }, money(x.actual)),
-      tag: x.estimate > 0 && Math.abs(x.actual - x.estimate) >= 1 ? h('span', { class: `tag ${x.actual >= x.estimate ? 'tag--go' : 'tag--warn'}` }, `${x.actual >= x.estimate ? '+' : '−'}${money(Math.abs(x.actual - x.estimate), { cents: false })}`) : null,
+    L.length ? K.Carousel(L.slice(0, 16).map((x) => K.Mini({
+      top: x.payday ? new Date(x.payday + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Paycheck',
+      topRight: x.estimate > 0 && Math.abs(x.actual - x.estimate) >= 1 ? h('span', { class: `tag ${x.actual >= x.estimate ? 'tag--go' : 'tag--warn'}`, style: { margin: 0 } }, `${x.actual >= x.estimate ? '+' : '−'}${money(Math.abs(x.actual - x.estimate), { cents: false })}`) : null,
+      big: h('span', { class: 'amt' }, money(x.actual)), sub: x.estimate > 0 ? `Est. ${money(x.estimate)}` : x.note || ' ',
       onClick: async () => { if (await K.confirm({ title: 'Delete this paycheck?', message: `${money(x.actual)} on ${longDate(x.payday)}` })) Pay.removeCheck(x.id); },
-    }))) : K.Empty({ iconName: 'dollar', title: 'No paychecks logged yet', body: 'Log each one when it lands — the estimate learns how close it is.' }));
+    })), { size: 'small' }) : K.Empty({ iconName: 'dollar', title: 'No paychecks logged yet', body: 'Log each one when it lands — the estimate learns how close it is.' })), settingsList());
 }
 
 function flow() {
   const src = Pay.sources(90), m = Pay.monthly(6);
-  return K.Section({ title: 'Where your money comes from', action: K.SectionAction('Add income', incomeSheet), footer: 'Last 90 days of income.' },
+  return K.Section({ title: 'Where it comes from', action: K.SectionAction('Add', incomeSheet), footer: 'Last 90 days of income.' },
     src.list.length ? h('div', { class: 'card' },
       h('div', { class: 'row row--between' }, K.Stat({ value: h('span', { class: 'amt' }, money(src.total, { cents: false })), label: 'Came in' }), K.Stat({ value: h('span', { class: 'amt' }, money(r2(src.total / 3), { cents: false })), label: 'Per month' })),
       h('div', { class: 'split', style: { marginTop: '16px' } }, ...src.list.slice(0, 6).map((s, i) => h('i', { style: { width: `${Math.max(2, s.share * 100)}%`, background: SHADES[i] } }))),
       h('div', { style: { marginTop: '14px' } }, ...src.list.slice(0, 6).map((s, i) => h('div', { class: 'kv' }, h('span', { class: 'legend' }, h('i', { class: 'legend__sw', style: { background: SHADES[i] } }), s.name), h('span', {}, $(s.value), h('span', { class: 'c-3' }, `  ${Math.round(s.share * 100)}%`))))),
       h('div', { style: { marginTop: '14px' }, class: D.pref('privacyOn', false) ? 'amt' : '' }, K.BarChart({ points: m.map((x) => ({ label: x.label, value: x.income })), fmt: (v) => '$' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v)) }))) :
       K.Empty({ iconName: 'wallet', title: 'No income logged yet', body: 'Paychecks you log land here, plus anything else (tips, side jobs).' }),
-    Pay.incomeList(5).length ? K.List(...Pay.incomeList(5).map((t) => K.Row({ title: t.category || 'Income', subtitle: [longDate(String(t.date).slice(0, 10)), t.description].filter(Boolean).join(' · '), value: h('span', { class: 'amt' }, money(t.amount)), onClick: async () => { if (await K.confirm({ title: 'Delete this income?', message: `${money(t.amount)} · ${t.category}` })) { D.del('transactions', t.id); } } }))) : null);
+    Pay.incomeList(12).length ? K.Carousel(Pay.incomeList(12).map((t) => K.Mini({ top: longDate(String(t.date).slice(0, 10)).replace(/, \d{4}$/, ''), title: t.category || 'Income', big: h('span', { class: 'amt' }, money(t.amount, { cents: false })), sub: t.description || ' ', onClick: async () => { if (await K.confirm({ title: 'Delete this income?', message: `${money(t.amount)} · ${t.category}` })) { D.del('transactions', t.id); } } })), { size: 'small' }) : null);
 }
 function incomeSheet() {
   const names = [...new Set(Pay.incomeList(80).map((t) => t.category).filter(Boolean))].slice(0, 6);
