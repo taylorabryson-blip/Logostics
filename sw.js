@@ -1,7 +1,7 @@
 /* Logostics service worker (5.x): the app opens offline, and updates arrive on the next open.
    Network first for the app's own files (so a new version is picked up right away), cache as the fallback.
    Server calls (Supabase) and other sites are never touched. */
-const VERSION = 'logostics-5.1.0';
+const VERSION = 'logostics-5.1.1';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png']).catch(() => {})).then(() => self.skipWaiting()));
 });

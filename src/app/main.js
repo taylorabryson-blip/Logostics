@@ -23,6 +23,7 @@ const TABS = [
   { id: 'you', label: 'You', icon: 'user' },
 ];
 const app = document.getElementById('app');
+let retryTimer = 0;
 let view = null, tabbar = null, lastRoute = '', pending = false, renders = [], slideDir = '';
 
 /* Swipe left/right anywhere on a screen to move between sections, in this order. */
@@ -97,6 +98,7 @@ function screenFor(r) {
 function render() {
   pending = false;
   if (!view) return;
+  if (!D.ready()) { waiting(); return; }
   /* never rebuild under someone typing in the page */
   const ae = document.activeElement;
   if (ae && view.contains(ae) && route().parts.join('/') === lastRoute && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { ae.addEventListener('blur', schedule, { once: true }); return; }
@@ -130,6 +132,15 @@ function migrate(uid) {
   } catch { /* nothing to carry */ }
 }
 
+function waiting() {
+  if (!view || D.ready()) return;
+  const st = D.syncState(), busy = st.status === 'restoring' || st.status === 'syncing';
+  view.replaceChildren(h('div', { class: 'screen' }, K.Header({ title: 'Logostics' }),
+    K.Empty({ iconName: busy ? 'rotate' : 'info', title: busy ? 'Getting your data…' : 'Can’t reach your data right now',
+      body: busy ? 'Downloading your jobs, shifts, paychecks and resume.' : 'Your jobs, shifts and resume are safe on the server — it’s just not answering yet. This keeps trying on its own.',
+      action: busy ? null : K.Button({ label: 'Try again', variant: 'primary', onClick: () => { D.sync().then(() => { if (D.ready()) render(); else waiting(); }); waiting(); } }) })));
+}
+
 /* ---------- start ---------- */
 function startApp() {
   const s = auth.current();
@@ -138,11 +149,14 @@ function startApp() {
   tabbar = createTabBar();
   app.replaceChildren(view, tabbar.el);
   wireSwipe(view);
-  if (!D.ready() && !D.hasLocal()) view.replaceChildren(h('div', { class: 'screen' }, K.Header({ title: 'Loading' }), K.Empty({ iconName: 'rotate', title: 'Getting your data…', body: 'Downloading your jobs, shifts and paychecks.' })));
-  else render();
-  D.subscribe(schedule);
-  D.onSync(() => { if (route().tab === 'you') schedule(); });
-  D.sync().then(() => { migrate(s.uid); schedule(); }).catch(() => schedule());
+  D.subscribe(() => { if (D.ready()) schedule(); });
+  D.onSync(() => { if (!D.ready()) waiting(); else if (route().tab === 'you') schedule(); });
+  /* Nothing is shown (or editable) until your data has come down at least once — an empty screen must
+     never be mistaken for "my stuff is gone", and nothing typed into it may overwrite what's on the server. */
+  const first = () => D.sync().then(() => { if (D.ready()) { migrate(s.uid); render(); } else waiting(); }).catch(() => waiting());
+  if (D.ready()) render(); else waiting();
+  first();
+  retryTimer = setInterval(() => { if (!D.ready()) first(); else clearInterval(retryTimer); }, 20000);
   window.addEventListener('hashchange', render);
   setInterval(() => { if (document.visibilityState === 'visible' && view && route().tab === 'today') Today.tick(view); }, 1000);
   /* the clock card changes state at whole minutes (next shift → "started") — refresh Today once a minute */

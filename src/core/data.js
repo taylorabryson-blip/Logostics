@@ -30,6 +30,9 @@ export function load(u) {
   for (const c of COLLS) if (d.colls && d.colls[c] && typeof d.colls[c] === 'object') colls[c] = d.colls[c];
   meta = Object.assign({ rev: 0, pend: {}, restored: false, ok: 0 }, readJSON(MK(u)) || {});
   if (!meta.pend || typeof meta.pend !== 'object') meta.pend = {};
+  /* Never downloaded yet on this device: anything here was typed into an empty app and must not be sent
+     over the real data on the server. Start clean and wait for the download. */
+  if (!meta.restored) { meta.pend = {}; meta.rev = 0; prefs = {}; income = {}; colls = empty(); persist(true); }
 }
 export function unload() { clearTimeout(timer); uid = null; prefs = {}; income = {}; colls = empty(); meta = null; status = 'idle'; }
 export const ready = () => !!(meta && meta.restored);
@@ -46,26 +49,28 @@ export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 /* ---------- settings ---------- */
 export const pref = (k, d) => (prefs[k] === undefined ? d : prefs[k]);
 /** Replace one setting. Pass a function to edit a copy of the current value. */
+const locked = () => { if (meta && meta.restored) return false; console.warn('edit ignored until your data has downloaded'); return true; };
 export function setPref(k, v) {
-  if (k === '_kt') return;
+  if (k === '_kt' || locked()) return;
   const next = typeof v === 'function' ? v(clone(prefs[k])) : v;
   prefs[k] = next;
   prefs._kt = Object.assign({}, prefs._kt, { [k]: Date.now() });
   queue('prefs/main'); changed();
 }
 export const incomeSettings = () => income;
-export function setIncome(patch) { income = Object.assign({}, income, patch); queue('income/main'); changed(); }
+export function setIncome(patch) {
+  if (locked()) return; income = Object.assign({}, income, patch); queue('income/main'); changed(); }
 
 /* ---------- records ---------- */
 export const list = (c) => Object.values(colls[c] || {});
 export const get = (c, id) => (colls[c] || {})[String(id)] || null;
 export function put(c, rec) {
-  if (!COLLS.includes(c) || rec == null || rec.id == null) return;
+  if (!COLLS.includes(c) || rec == null || rec.id == null || locked()) return;
   const r = Object.assign({}, rec, { ownerId: uid, updatedAt: new Date().toISOString() });
   colls[c][String(r.id)] = r; queue(`${c}/${r.id}`); changed(); return r;
 }
 export function del(c, id) {
-  if (!colls[c] || !colls[c][String(id)]) return;
+  if (!colls[c] || !colls[c][String(id)] || locked()) return;
   delete colls[c][String(id)]; queue(`${c}/${id}`, true); changed();
 }
 
